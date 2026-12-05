@@ -5,13 +5,16 @@ from typing import Any, Optional
 import yaml
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+import requests
 
 # Pfad-Ermittlung relativ zu dieser Datei
 _CORE_DIR = Path(__file__).resolve().parent
 _APP_DIR = _CORE_DIR.parent
 _ROOT_DIR = _APP_DIR.parent
 
+
 class Settings(BaseSettings):
+
     # Pydantic liest die .env Datei automatisch aus dem Root-Verzeichnis
     model_config = SettingsConfigDict(
         env_file=os.path.join(_ROOT_DIR, ".env"),
@@ -36,6 +39,11 @@ class Settings(BaseSettings):
     DB_PATH: str = os.path.join(DATA_DIR, "dishwasher.db")
 
     FRONTEND_DIR: str = os.path.join(str(_ROOT_DIR), "frontend")
+
+    COSTS_YAML: str = ""
+    COSTS_URL: str = "http://localhost/config/energiepreise.yaml"
+    FALLBACK_STROM: float = 0.23
+    FALLBACK_WASSER: float = 6.07
 
     @property
     def getDate(self) -> Any:
@@ -136,20 +144,52 @@ class Settings(BaseSettings):
         return devices
 
     def load_costs(self) -> dict:
-        """Lädt Tarife aus config/costs.yaml für das aktuelle Jahr."""
-        costs_file = os.path.join(self.CONFIG_DIR, "costs.yaml")
-        try:
-            if os.path.isfile(costs_file):
-                with open(costs_file, "r", encoding="utf8") as f:
-                    all_costs = yaml.safe_load(f) or {}
-                year = datetime.now().year
-                if year in all_costs:
-                    return all_costs[year]
-                if all_costs:
-                    return all_costs[max(all_costs.keys())]
-        except Exception:
-            pass
-        return {"strom": 0.23, "wasser": 6.97} # Fallback
+        """Lädt Tarife primär lokal (COSTS_YAML), Fallback per HTTP (COSTS_URL) und mappt auf App-Format."""
+        fallback = {
+            "strom": self.FALLBACK_STROM,
+            "wasser": self.FALLBACK_WASSER,
+        }
+        all_costs = None
+
+        # 1. Versuch: Lokale Datei über COSTS_YAML
+        yaml_path_str = (self.COSTS_YAML or "").strip().strip('"').strip("'")
+        if yaml_path_str:
+            yaml_path = Path(yaml_path_str)
+            if not yaml_path.is_absolute():
+                yaml_path = _ROOT_DIR / yaml_path
+
+            if yaml_path.is_file():
+                try:
+                    all_costs = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+                except Exception as e:
+                    print(f"Warnung: Konnte lokale Tarifdatei '{yaml_path}' nicht lesen ({e}). Versuche HTTP-Fallback.")
+
+        # 2. Versuch (Fallback): HTTP-Request über COSTS_URL
+        if all_costs is None:
+            url = (self.COSTS_URL or "").strip().strip('"').strip("'")
+            if not url:
+                return fallback
+            try:
+                response = requests.get(url, timeout=3)
+                response.raise_for_status()
+                all_costs = yaml.safe_load(response.text) or {}
+            except Exception as e:
+                print(f"Warnung: Konnte Tarife nicht per HTTP laden ({e}). Nutze Fallback.")
+                return fallback
+
+        # Nur numerische Jahres-Schlüssel berücksichtigen (ignoriert z.B. 'perioden')
+        jahre = [k for k in all_costs.keys() if isinstance(k, int)]
+        if not jahre:
+            return fallback
+
+        year = datetime.now().year
+        raw_data = all_costs[year] if year in jahre else all_costs[max(jahre)]
+
+        # Mapping von 'se' (aus energiepreise.yaml) auf 'strom' (für die App)
+        return {
+            "strom": float(raw_data.get("se", raw_data.get("strom", self.FALLBACK_STROM))),
+            "wasser": float(raw_data.get("wasser", self.FALLBACK_WASSER)),
+        }
 
     def load_lang(self) -> dict:
         """Liest die UI-Texte aus app/config/lang/de.yaml."""
