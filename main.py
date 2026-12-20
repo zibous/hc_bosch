@@ -57,6 +57,7 @@ def run_fastapi_server(db, get_state_fn, sensors):
             host="0.0.0.0",
             port=settings.DASHBOARD_PORT,
             log_level="info",
+            access_log=False,
             loop="asyncio"
         )
 
