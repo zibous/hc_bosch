@@ -110,6 +110,7 @@ class Settings(BaseSettings):
 
     SENSOR_WATER_URL: str = Field(default="", env="SENSOR_WATER_URL")
     SENSOR_ENERGY_URL: str = Field(default="", env="SENSOR_ENERGY_URL")
+    SENSOR_POWER_URL: str = Field(default="", env="SENSOR_POWER_URL")
 
     # -----------------------------------------
     # Webhooks

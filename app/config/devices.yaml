@@ -40,5 +40,8 @@ bosch:
       WaterForecast: waterforecast
       SelectedProgram: selectedprogram
       ActiveProgram: activeprogram
+      RemoteControlActive: remote_control_active
+      RemoteControlStartAllowed: remote_start_allowed
+      LocalControlActive: local_control_active
       Started: sessions
       ExtraDry: extradry

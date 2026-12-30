@@ -8,6 +8,8 @@ import { loadLiveChart } from './liveChart.js';
 import { getBasePath, getConfig, getLastState, setLastState } from './state.js';
 import { getAppleIcon } from '../icons.js';
 
+let _startStatusTimer = null;
+
 export function ll() {
   const _B = getBasePath();
   const cfg = getConfig();
@@ -34,17 +36,42 @@ export function ll() {
 
     if (state !== getLastState()) { setLastState(state); }
 
-    document.getElementById('cs').innerHTML = s.state
-      ? '<span style="color:var(--green)">● Verbunden</span>'
-      : '<span style="color:var(--muted)">○ Warte</span>';
+    const boschOnline = !!d.bosch_connected;
+    const startJob = d.alexa_start || {};
+    document.getElementById('cs').innerHTML = boschOnline
+      ? '<span style="color:var(--green)">● Bosch WLAN verbunden</span>'
+      : '<span style="color:var(--muted)">○ Bosch nicht verbunden</span>';
 
     // --- Card 1: Gerätestatus ---
     const statusRows = [
+      { label: 'Bosch WLAN', value: boschOnline ? '<span style="color:var(--green)">Verbunden</span>' : '<span style="color:var(--muted)">Getrennt</span>' },
       { label: 'Tür', value: dI(door) + ' ' + door },
       { label: 'Power', value: power, color: power === 'On' ? 'var(--green)' : '' },
       { label: 'Programm', value: prog },
       { label: 'Phase', value: phase, color: isR ? 'var(--green)' : '' },
     ];
+    if (d.power_switch && d.power_switch.configured) {
+      const switchState = d.power_switch.on;
+      const stateLabel = switchState === true ? 'EIN' : switchState === false ? 'AUS' : 'Nicht erreichbar';
+      const actionLabel = switchState === true ? 'Ausschalten' : 'Einschalten';
+      const nextState = switchState !== true;
+      const disabled = switchState === null || switchState === undefined;
+      statusRows.push({
+        label: 'Stromversorgung',
+        value: '<span class="sonoff-state ' + (switchState === true ? 'is-on' : switchState === false ? 'is-off' : 'is-unknown') + '">' + stateLabel + '</span>' +
+          '<button class="sonoff-toggle" type="button" data-on="' + nextState + '" aria-label="' + actionLabel + '" ' + (disabled ? 'disabled' : '') + '>' +
+          '<span class="sonoff-toggle-dot"></span>' + (disabled ? 'Nicht erreichbar' : actionLabel) + '</button>'
+      });
+    }
+    if (startJob.status && startJob.status !== 'idle') {
+      const startColor = startJob.status === 'failed' ? 'var(--red)' :
+        startJob.status === 'completed' ? 'var(--green)' : 'var(--orange)';
+      statusRows.push({
+        label: 'Alexa-Start',
+        value: '<span id="alexa-start-message">' + _escapeHtml(startJob.message || startJob.status) + '</span>',
+        color: startColor
+      });
+    }
     if (pw !== null && pw !== undefined) {
       statusRows.push({ label: 'Leistung', value: F(pw, 0) + ' W', color: pw > 10 ? 'var(--orange)' : '' });
     }
@@ -121,6 +148,44 @@ export function ll() {
       );
     }
     document.getElementById('stiles').innerHTML = CardGrid(cardStatus + cardLast + cardToday + cardYear);
+    if (_startStatusTimer) {
+      clearInterval(_startStatusTimer);
+      _startStatusTimer = null;
+    }
+    if (['powering_on', 'waiting_for_bosch', 'waiting_for_ready', 'start_queued', 'start_requested'].includes(startJob.status)) {
+      _startStatusTimer = setInterval(async () => {
+        try {
+          const response = await fetch(_B + '/api/alexa/start');
+          const job = await response.json();
+          const message = document.getElementById('alexa-start-message');
+          if (message) message.textContent = job.message || job.status;
+          if (!['powering_on', 'waiting_for_bosch', 'waiting_for_ready', 'start_queued', 'start_requested'].includes(job.status)) {
+            clearInterval(_startStatusTimer);
+            _startStatusTimer = null;
+          }
+        } catch (_) {}
+      }, 10000);
+    }
+    document.querySelectorAll('.sonoff-toggle').forEach(button => {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const response = await fetch(_B + '/api/power', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ on: button.dataset.on === 'true' })
+          });
+          if (!response.ok) throw new Error('Schaltung fehlgeschlagen');
+          setTimeout(ll, 1200);
+          setTimeout(ll, 4500);
+          setTimeout(ll, 9000);
+        } catch (error) {
+          alert(error.message || 'Sonoff nicht erreichbar');
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
     document.getElementById('cgrp').innerHTML = '';
 
     rpb(phase);
@@ -176,6 +241,12 @@ export function ll() {
 
     loadLiveChart(false);
   });
+}
+
+function _escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
 }
 
 function _renderRunningPanel(isR, prog, phase, progress, remaining) {

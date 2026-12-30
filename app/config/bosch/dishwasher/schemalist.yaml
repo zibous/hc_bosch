@@ -2,7 +2,7 @@
 # payload for 1st binary sensors
 # --------------------------------------------
 binary_sensor_device:
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   uniq_id:
   name:
   stat_t: ~/status
@@ -26,7 +26,7 @@ binary_sensor:
   # --------------------------------------------
   # payload for all other binary sensors
   # --------------------------------------------
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   uniq_id:
   name:
   stat_t: ~/status
@@ -43,9 +43,9 @@ binary_sensor:
 sensor_device:
   # ------------------------------------------
   # payload for the 1st sensor with device
-  # tele/bosch-dishwasher/status
+  # bosch-dishwasher/status
   # -------------------------------------------
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   uniq_id: ''
   name: ''
   stat_t: ~/status
@@ -68,7 +68,7 @@ sensor:
   # --------------------------------------------
   # payload for all other sensors
   # --------------------------------------------
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   uniq_id: ''
   name:
   stat_t: ~/status
@@ -81,7 +81,7 @@ sensor:
       - BOSCH-DISCHWASHER
 
 number:
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   command_topic:
   min: 0
   max: 255
@@ -95,7 +95,7 @@ number:
       - BOSCH-DISCHWASHER
 
 select:
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   command_topic: '~/boiler/wwcomfort'
   options:
     - Heiß
@@ -108,7 +108,7 @@ select:
       - BOSCH-DISCHWASHER
 
 switch:
-  '~': tele/bosch-dishwasher
+  '~': bosch-dishwasher
   command_topic: '~/boiler/wwcircpump'
   stat_t: '~/boiler_data_ww'
   val_tpl: '{{value_json.wwcircpump}}'

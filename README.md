@@ -110,6 +110,7 @@ python3 main.py
 | `BOSCH_EMAIL` / `BOSCH_PASSWORD` | – | Cloud-Login (nur erstmalig) |
 | `SENSOR_WATER_URL` | – | ESPHome Wasseruhr URL |
 | `SENSOR_ENERGY_URL` | – | Sonoff Pow (Tasmota) URL |
+| `SENSOR_POWER_URL` | – | Sonoff Pow Power-Status; Bosch- und Sensor-Abfragen laufen nur bei `POWER=ON` |
 | `HA_WEBHOOK_URL` / `HA_WEBHOOK_ID` | – | HA Webhook (optional) |
 | `FORECAST_ENERGY_MAX_KWH` | `1.05` | 100% Forecast Basis kWh |
 | `FORECAST_WATER_MAX_L` | `13.0` | 100% Forecast Basis Liter |

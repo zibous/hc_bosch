@@ -70,7 +70,12 @@ def main():
     shutdown_mgr.install_signal_handlers()
 
     db = DbManager(settings.DB_PATH)
-    sensors = SensorReader(water_url=settings.SENSOR_WATER_URL, energy_url=settings.SENSOR_ENERGY_URL)
+    sensors = SensorReader(
+        water_url=settings.SENSOR_WATER_URL,
+        energy_url=settings.SENSOR_ENERGY_URL,
+        power_url=settings.SENSOR_POWER_URL,
+    )
+    hcdata.set_power_reader(sensors)
 
     session_writer = SessionWriter(sessions_dir=settings.SESSIONS_DIR, enabled=settings.SAVE_SESSIONS, keep=settings.SESSIONS_KEEP)
     tracker = SessionTracker(db, sensors=sensors, session_writer=session_writer)

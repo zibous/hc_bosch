@@ -11,8 +11,9 @@ FORGEJO_URL  = http://$(FORGEJO_IP):$(FORGEJO_PORT)/$(FORGEJO_USER)/$(PROJECT_NA
 IMAGE := $(shell basename $(CURDIR))
 CONTAINER := $(shell basename $(CURDIR))
 .DEFAULT_GOAL := help
-.PHONY: build up down restart rebuild logs logs-tail ps stop start shell health \
+.PHONY: build-base build up down restart rebuild logs logs-tail ps stop start shell health \
         run fmt lint check testdata cleartestdata import-history simulate \
+        duplicate-session \
         webhook-test cloud-login requirements clean clean-mac help \
         testdata-random simulate-dry simulate-slow backup compare
 
@@ -38,7 +39,10 @@ run: ## Start project locally
 # Docker
 # ---------------------------------------------------------
 
-build: ## Build Docker image
+build-base: ## Build the shared Python/OS base image
+	docker build -f ../base_image/Dockerfile.base -t hc-python-base:py312 ../base_image
+
+build: build-base ## Build Docker image
 	docker compose build
 
 up: ## Start containers
@@ -50,7 +54,7 @@ down: ## Stop containers
 restart: ## Restart containers
 	docker compose restart
 
-rebuild: ## Rebuild and restart (no cache)
+rebuild: build-base ## Rebuild and restart (no cache)
 	docker compose down
 	docker compose build --no-cache
 	docker compose up -d --force-recreate
@@ -104,6 +108,9 @@ webhook-test: ## Start local webhook test server (port 8123)
 import-history: ## Import data/history.csv into DB
 	$(PYTHON) scripts/import_history.py
 
+duplicate-session: ## Duplicate a stored session in the running container
+	docker exec -i --user 1000:1000 hc_bosch python3 - "$(SOURCE_START)" "$(TARGET_START)" < scripts/duplicate_session.py
+
 cloud-login: ## Fetch new device config from Bosch Cloud
 	$(PYTHON) -m app.device.cloud_login app/config/bosch_new/devices.json
 
@@ -149,7 +156,7 @@ clean-mac: ## Remove macOS metadata files
 
 jsbuild: ## JS + CSS bundlen via Docker & esbuild
 	@echo "📦 JS & CSS Bundling via Docker & esbuild..."
-	@docker run --rm -v "$$(pwd)":/app -w /app node:20-alpine sh -c "\
+	@docker run --rm -v "$$(pwd)":/app -w /app local/esbuild:0.28.2 sh -c "\
 		npx esbuild frontend/js/v2/main.js --bundle --minify --sourcemap --format=esm --outfile=frontend/js/v2/main.bundle.js && \
 		npx esbuild frontend/css/style.css --bundle --minify --sourcemap --outfile=frontend/css/style.bundle.css"
 	@echo "✅ Fertig!"

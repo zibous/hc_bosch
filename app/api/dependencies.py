@@ -17,8 +17,12 @@ def get_analytics() -> DishwasherAnalytics:
 
 
 def get_sensors() -> Optional[SensorReader]:
-    if settings.SENSOR_ENERGY_URL or settings.SENSOR_WATER_URL:
-        return SensorReader(water_url=settings.SENSOR_WATER_URL, energy_url=settings.SENSOR_ENERGY_URL)
+    if settings.SENSOR_ENERGY_URL or settings.SENSOR_WATER_URL or settings.SENSOR_POWER_URL:
+        return SensorReader(
+            water_url=settings.SENSOR_WATER_URL,
+            energy_url=settings.SENSOR_ENERGY_URL,
+            power_url=settings.SENSOR_POWER_URL,
+        )
     return None
 
 

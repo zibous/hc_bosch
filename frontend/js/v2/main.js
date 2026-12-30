@@ -146,8 +146,8 @@ init();
 ---------------------------------------------------- */
 const appinfo = {
   name: "✓ BoschDishwasher-dashboard ",
-  app: "hc_smet",
-  version: "3.0.0"
+  app: "hc_bosch",
+  version: "3.1.0"
 };
 
 console.info(

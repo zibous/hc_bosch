@@ -9,6 +9,7 @@ and publish their messages to the MQTT broker.
 import os
 import sys
 import json
+import queue
 import time
 import threading
 
@@ -42,10 +43,37 @@ from app.core.config import settings as app_config
 current_state: dict = {}
 _state_lock = threading.Lock()
 _session_tracker = None
+_power_reader = None
+_bosch_connected = False
 _tabs_remaining: int | None = None
 _tabs_total: int = 0
 _tabs_min: int = 0
 _service_start_time: str = ""
+_program_commands: queue.Queue = queue.Queue()
+_last_state_received_at: float = 0
+
+
+def set_power_reader(reader) -> None:
+    """Set the Sonoff power-state reader used to gate Bosch connections."""
+    global _power_reader
+    _power_reader = reader
+
+
+def _dishwasher_powered() -> bool:
+    return _power_reader is None or _power_reader.is_power_on()
+
+
+def is_bosch_connected() -> bool:
+    """Return whether the Bosch WebSocket is currently connected."""
+    return _bosch_connected
+
+
+def get_current_state_age() -> float:
+    return time.monotonic() - _last_state_received_at if _last_state_received_at else float("inf")
+
+
+def queue_program_start(job_id: str, program_uid: int) -> None:
+    _program_commands.put_nowait({"job_id": job_id, "program_uid": program_uid})
 
 
 def set_session_tracker(tracker) -> None:
@@ -151,9 +179,10 @@ def get_current_state() -> dict:
 
 def _update_state(new_data: dict) -> None:
     """Update the shared state dict and track sessions (thread-safe)."""
-    global _recording_last_ts, _recording_armed
+    global _recording_last_ts, _recording_armed, _last_state_received_at
     with _state_lock:
         current_state.update(new_data)
+        _last_state_received_at = time.monotonic()
 
     # Persist state to file (always, regardless of MQTT)
     try:
@@ -408,7 +437,13 @@ def client_connect(device: dict, shutdown_mgr) -> None:
     _timeout_count = 0
     _TIMEOUT_WARN_THRESHOLD = 5  # Warn after 5 consecutive timeouts
 
+    global _bosch_connected
     while not shutdown_mgr.is_set():
+        _bosch_connected = False
+        if not _dishwasher_powered():
+            logger.debug("Dishwasher Sonoff is off; Bosch connection is paused")
+            shutdown_mgr.wait(timeout=10)
+            continue
         try:
             logger.debug(f"Connect to device: {_hostname}")
 
@@ -418,6 +453,7 @@ def client_connect(device: dict, shutdown_mgr) -> None:
 
             logger.debug(f"Reconnect to {_hostname}")
             ws.reconnect()
+            _bosch_connected = True
             _timeout_count = 0  # Reset on successful connect
 
             # Register WebSocket close for clean shutdown
@@ -430,10 +466,38 @@ def client_connect(device: dict, shutdown_mgr) -> None:
             shutdown_mgr.register(_close_ws)
 
             while not shutdown_mgr.is_set():
+                if not _dishwasher_powered():
+                    logger.info("Dishwasher Sonoff switched off; closing Bosch connection")
+                    _bosch_connected = False
+                    try:
+                        if ws.ws:
+                            ws.ws.close()
+                            ws.ws = None
+                    except Exception:
+                        pass
+                    break
+                if dev.session_id is not None:
+                    try:
+                        command = _program_commands.get_nowait()
+                    except queue.Empty:
+                        command = None
+                    if command:
+                        try:
+                            dev.get(
+                                "/ro/activeProgram",
+                                action="POST",
+                                data={"program": command["program_uid"], "options": []},
+                            )
+                            from app.service.alexa_start import _set_status
+                            _set_status(command["job_id"], "start_requested", "Startbefehl an Bosch gesendet")
+                        except Exception as exc:
+                            from app.service.alexa_start import _set_status
+                            _set_status(command["job_id"], "failed", f"Bosch-Befehl fehlgeschlagen: {exc}")
                 msg = dev.recv()
 
                 if msg is None:
                     logger.debug(f"No message from {_hostname}")
+                    _bosch_connected = False
                     break
 
                 if len(msg) == 0:
@@ -530,6 +594,7 @@ def client_connect(device: dict, shutdown_mgr) -> None:
             if not shutdown_mgr.is_set():
                 continue
         except Exception as e:
+            _bosch_connected = False
             _timeout_count = 0
             if shutdown_mgr.is_set():
                 break
@@ -548,6 +613,7 @@ def client_connect(device: dict, shutdown_mgr) -> None:
             _timeout_count += 1
             logger.info(f"Reconnecting in {_reconnect_delay}s...")
             shutdown_mgr.wait(timeout=_reconnect_delay)
+    _bosch_connected = False
 
 
 # -----------------------------------------------

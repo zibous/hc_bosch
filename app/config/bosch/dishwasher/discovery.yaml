@@ -102,7 +102,7 @@ items:
     type: sensor
     val_tpl: '{{value_json.state}}'
     schema: sensor_device
-    json_attr_t: 'tele/bosch-dishwasher/status'
+    json_attr_t: 'bosch-dishwasher/status'
     enabled: 1
 
   - name: Spüler Programm

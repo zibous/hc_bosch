@@ -2,14 +2,57 @@
 """Live-Status-Endpoints: health, status, live, session/live"""
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from typing import Optional
 
 from app.models.db_manager import DbManager
 from app.service.dishwasher_analytics import DishwasherAnalytics
 from app.service.sensor_reader import SensorReader
 from app.api.dependencies import get_db, get_analytics, get_sensors, get_state
+from app.service.alexa_start import get_start_status, is_start_active, request_start
 
 router = APIRouter()
+
+
+class PowerCommand(BaseModel):
+    on: bool
+
+
+@router.get("/power")
+def api_power_status(sensors: Optional[SensorReader] = Depends(get_sensors)):
+    if not sensors or not sensors.power_url:
+        return {"configured": False, "on": None}
+    return {"configured": True, "on": sensors.get_power_state()}
+
+
+@router.post("/power")
+def api_power_command(command: PowerCommand, sensors: Optional[SensorReader] = Depends(get_sensors)):
+    if not sensors or not sensors.power_url:
+        raise HTTPException(status_code=503, detail="Sonoff Power-URL ist nicht konfiguriert")
+    if not command.on:
+        if is_start_active():
+            raise HTTPException(status_code=409, detail="Ein Startvorgang läuft; Sonoff bleibt eingeschaltet")
+        from app.device.data2mqtt import is_bosch_connected
+        if is_bosch_connected() and str(get_state().get("state", "")).lower() == "run":
+            raise HTTPException(status_code=409, detail="Geschirrspüler läuft; Strom wird nicht abgeschaltet")
+    try:
+        state = sensors.set_power(command.on)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Sonoff-Schaltung fehlgeschlagen: {exc}") from exc
+    return {"configured": True, "on": state}
+
+
+@router.post("/alexa/start", status_code=202)
+def api_alexa_start(sensors: Optional[SensorReader] = Depends(get_sensors)):
+    try:
+        return request_start(sensors)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/alexa/start")
+def api_alexa_start_status():
+    return get_start_status()
 
 
 @router.get("/health")
@@ -46,7 +89,12 @@ def api_session_live(
 
     readings = db.get_session_readings(session_id)
     processed_readings = analytics.process_live_session_readings(readings, session_data, active)
-    return {"active": active, "session_id": session_id, "readings": processed_readings}
+    return {
+        "active": active,
+        "session_id": session_id,
+        "session": session_data,
+        "readings": processed_readings,
+    }
 
 
 @router.get("/live")
@@ -57,6 +105,11 @@ def api_live(
     state: dict = Depends(get_state)
 ):
     result = {"state": state}
+    if sensors and sensors.power_url:
+        result["power_switch"] = {"configured": True, "on": sensors.get_power_state()}
+    from app.device.data2mqtt import is_bosch_connected
+    result["bosch_connected"] = is_bosch_connected()
+    result["alexa_start"] = get_start_status()
     if state.get("state") in ("Run", "DelayedStart", "Pause") and sensors and sensors.has_energy_sensor:
         result["current_power_w"] = sensors.read_energy_power_w()
 

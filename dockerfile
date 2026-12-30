@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM hc-python-base:py312
 
 # Environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \

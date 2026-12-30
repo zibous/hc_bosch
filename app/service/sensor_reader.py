@@ -13,6 +13,7 @@ when multiple values are read from the same sensor within a short window.
 """
 
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Optional
 import requests
 
@@ -26,15 +27,18 @@ class SensorReader:
 
     CACHE_TTL = 5  # seconds – how long a cached response stays valid
 
-    def __init__(self, water_url: str = "", energy_url: str = "", timeout: int = 10):
+    def __init__(self, water_url: str = "", energy_url: str = "",
+                 timeout: int = 10, power_url: str = ""):
         """
         Args:
             water_url: ESPHome water meter URL, e.g. http://atom-watermeter.siebler.home/text_sensor/watermeterdata
             energy_url: Sonoff Pow URL, e.g. http://10.1.1.118/cm?cmnd=STATUS+8
+            power_url: Tasmota power state URL, e.g. http://10.1.1.118/cm?cmnd=Power
             timeout: HTTP request timeout in seconds
         """
         self.water_url = water_url.strip() if water_url else ""
         self.energy_url = energy_url.strip() if energy_url else ""
+        self.power_url = power_url.strip() if power_url else ""
         self.timeout = timeout
 
         # Response cache: {url: (timestamp, json_data)}
@@ -47,6 +51,45 @@ class SensorReader:
     @property
     def has_energy_sensor(self) -> bool:
         return bool(self.energy_url)
+
+    def is_power_on(self) -> bool:
+        """Return whether the Sonoff reports that dishwasher power is on."""
+        return self.get_power_state() is True if self.power_url else True
+
+    def get_power_state(self) -> Optional[bool]:
+        """Return Sonoff state, or None if the configured switch cannot be read."""
+        if not self.power_url:
+            return None
+        data = self._fetch_json(self.power_url)
+        if not data:
+            return None
+        power = data.get("POWER")
+        if power is None:
+            power = data.get("POWER1")
+        if power is None:
+            return None
+        return str(power).strip().upper() in ("ON", "1", "TRUE")
+
+    def set_power(self, enabled: bool) -> bool:
+        """Switch the Tasmota relay and confirm the state from its response."""
+        if not self.power_url:
+            raise RuntimeError("SENSOR_POWER_URL ist nicht konfiguriert")
+        parts = urlsplit(self.power_url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if "cmnd" not in query:
+            raise RuntimeError("SENSOR_POWER_URL enthält keinen Tasmota-cmnd-Parameter")
+        query["cmnd"] = "Power ON" if enabled else "Power OFF"
+        command_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+        self.invalidate_cache()
+        response = requests.get(command_url, timeout=self.timeout)
+        response.raise_for_status()
+        result = response.json()
+        power = result.get("POWER", result.get("POWER1"))
+        self.invalidate_cache()
+        return str(power).strip().upper() in ("ON", "1", "TRUE")
+
+    def _dishwasher_enabled(self) -> bool:
+        return self.is_power_on()
 
     def _fetch_json(self, url: str) -> Optional[dict]:
         """Fetch JSON from URL with short-lived cache.
@@ -94,7 +137,7 @@ class SensorReader:
         Returns:
             Current meter reading in m³, or None on failure.
         """
-        if not self.water_url:
+        if not self.water_url or not self._dishwasher_enabled():
             return None
         data = self._fetch_json(self.water_url)
         if data is None:
@@ -120,7 +163,7 @@ class SensorReader:
         Returns:
             Current total energy in kWh, or None on failure.
         """
-        if not self.energy_url:
+        if not self.energy_url or not self._dishwasher_enabled():
             return None
         data = self._fetch_json(self.energy_url)
         if data is None:
@@ -141,7 +184,7 @@ class SensorReader:
         Returns:
             Current power in Watts, or None on failure.
         """
-        if not self.energy_url:
+        if not self.energy_url or not self._dishwasher_enabled():
             return None
         data = self._fetch_json(self.energy_url)
         if data is None:

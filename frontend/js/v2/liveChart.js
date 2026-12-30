@@ -18,7 +18,14 @@ export function loadLiveChart(forceRefresh) {
 
   fetch(_B + '/api/session/live').then(r => r.json()).then(d => {
     const card = document.getElementById('liveChartCard');
-    if (!d.readings || d.readings.length < 2) { card.style.display = 'none'; return; }
+    if (!d.readings || d.readings.length < 2) {
+      if (!d.active && d.session) {
+        _renderSessionSummary(d.session, card);
+      } else {
+        card.style.display = 'none';
+      }
+      return;
+    }
     card.style.display = '';
 
     let rd = d.readings;
@@ -71,6 +78,46 @@ export function loadLiveChart(forceRefresh) {
     console.error('loadLiveChart error:', e);
     document.getElementById('liveChartCard').style.display = 'none';
   });
+}
+
+function _renderSessionSummary(session, card) {
+  const kwh = Number(session.energy_kwh ?? session.kwh ?? 0);
+  const liters = Number(session.water_liters ?? session.liters ?? 0);
+  if (kwh <= 0 && liters <= 0) { card.style.display = 'none'; return; }
+
+  const started = (session.start_time || '').replace('T', ' ');
+  const date = started.substring(0, 16);
+  const chartColors = getChartColors();
+  const context = document.getElementById('liveSessionChart');
+  card.style.display = '';
+  document.getElementById('liveChartTitle').innerHTML =
+    getAppleIcon('energy', 14, 1.0, 4) + ' Verbrauch der letzten Session';
+
+  if (lsch) lsch.destroy();
+  lsch = new Chart(context, {
+    type: 'bar',
+    data: {
+      labels: [date || session.program || 'Session'],
+      datasets: [
+        { label: 'Strom (kWh)', data: [kwh], backgroundColor: '#ef4444cc', borderRadius: 4, yAxisID: 'yKwh' },
+        { label: 'Wasser (L)', data: [liters], backgroundColor: '#3b82f6cc', borderRadius: 4, yAxisID: 'yLiters' },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: chartColors.text, usePointStyle: true, font: { size: 9 } } } },
+      scales: {
+        x: { ticks: { color: chartColors.muted }, grid: { color: chartColors.grid } },
+        yKwh: { position: 'left', beginAtZero: true, title: { display: true, text: 'kWh', color: '#ef4444' }, ticks: { color: '#ef4444' }, grid: { color: chartColors.grid } },
+        yLiters: { position: 'right', beginAtZero: true, title: { display: true, text: 'Liter', color: '#3b82f6' }, ticks: { color: '#3b82f6' }, grid: { display: false } },
+      },
+    },
+  });
+  _lschLoaded = true;
+
+  const summary = document.getElementById('phaseSummary');
+  summary.innerHTML = '<span class="session-chart-note">Gesamtverbrauch · keine Zeitreihe gespeichert</span>';
 }
 
 function _buildDatasets(pw, kwh, lit, pwColors, c) {

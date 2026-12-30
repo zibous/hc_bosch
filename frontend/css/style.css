@@ -694,6 +694,70 @@ tr:hover td {
     color: var(--text);
 }
 
+.sonoff-state {
+    display: inline-flex;
+    align-items: center;
+    margin-right: 10px;
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .06em;
+}
+
+.sonoff-state.is-on { color: var(--green); }
+.sonoff-state.is-off { color: var(--muted); }
+.sonoff-state.is-unknown { color: var(--red); }
+
+.sonoff-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 5px 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    color: var(--text);
+    font: inherit;
+    font-size: .68rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+
+.sonoff-toggle:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+    border-color: var(--accent);
+    transform: translateY(-1px);
+}
+
+.sonoff-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.sonoff-toggle:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+.sonoff-toggle-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+}
+
+.session-chart-note {
+    display: inline-block;
+    padding: 5px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: .68rem;
+}
+
 
 .ds-custom input[type="date"]::-webkit-calendar-picker-indicator {
     filter: invert(var(--is-dark, 1));

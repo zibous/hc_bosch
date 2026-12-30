@@ -10,14 +10,12 @@ from app.core.config import settings
 from app.api.endpoints import router as api_router
 
 class NoCacheMiddleware(BaseHTTPMiddleware):
-    """Setzt Cache-Control Header für die UI-Hauptseiten analog zu Flask."""
+    """Verhindert Browser-Caching für API-Antworten und Frontend-Dateien."""
     async def dispatch(self, request, call_next):
         response = await call_next(request)
-        path = request.url.path
-        if path in ("/", "/index.html"):
-            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-            response.headers["Pragma"] = "no-cache"
-            response.headers["Expires"] = "0"
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
         return response
 
 # Das App-Objekt wird hier erzeugt
